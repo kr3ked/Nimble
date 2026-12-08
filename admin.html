@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Nimble · Админка</title>
+<style>
+:root{--ac:#7C6CFF;--bg:#131316;--s1:#1c1c21;--s2:#27272d;--tx:#F2F2F5;--mu:#9d9da8;--bd:rgba(255,255,255,.09);color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit;outline:0}button{cursor:pointer;border:1px solid var(--bd);background:var(--s2);border-radius:999px;height:36px;padding:0 16px;transition:opacity .2s,transform .15s}button:active{transform:scale(.96)}
+.pri{background:var(--ac);border:0;color:#fff}.no{background:#3a1d22;color:#ff8d9a}
+input,textarea{width:100%;background:var(--s1);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;margin-bottom:10px}input:focus,textarea:focus{border-color:var(--ac)}
+.w{max-width:720px;margin:0 auto;padding:24px 16px 60px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}h1{font-size:24px;margin:0}
+.tabs{display:flex;gap:4px;background:var(--s1);border:1px solid var(--bd);border-radius:999px;padding:3px;margin-bottom:18px}.tabs button{flex:1;border:0;background:none;color:var(--mu)}.tabs .on{background:var(--ac);color:#fff}
+.c{background:var(--s1);border:1px solid var(--bd);border-radius:18px;padding:14px 16px;margin-bottom:12px;animation:f .3s}@keyframes f{from{opacity:0;transform:translateY(8px)}}
+.mu{color:var(--mu);font-size:13px}.r{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}.sp{flex:1}.ok{color:var(--ac);vertical-align:-2px}
+#login{max-width:360px;margin:15vh auto;padding:16px}.err{color:#ff7b8a;margin-bottom:10px;min-height:18px}.bd{background:var(--ac);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px;margin-left:6px}
+</style></head><body>
+<div id="login"><h1 style="margin-bottom:18px">Nimble · Админка</h1><input id="em" type="email" placeholder="Почта админа"><input id="pw" type="password" placeholder="Пароль"><div class="err" id="er"></div><button class="pri" style="width:100%;height:44px" id="go">Войти</button></div>
+<div class="w" id="panel" hidden>
+<div class="top"><h1>Админка</h1><button id="out">Выйти</button></div>
+<div class="tabs" id="tabs"><button data-t="mod" class="on">Модерация<span class="bd" id="cnt">0</span></button><button data-t="off">Nimble ✓</button><button data-t="usr">Пользователи</button></div>
+<div id="mod"></div><div id="off" hidden></div><div id="usr" hidden></div></div>
+<script type="module">
+import cfg from './config.js';
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getFirestore,doc,getDoc,setDoc,addDoc,updateDoc,deleteDoc,collection,query,where,onSnapshot,increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+const auth=getAuth(initializeApp(cfg)),db=getFirestore(),$=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const OK='<svg class="ok" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const fd=t=>new Date(t).toLocaleString('ru',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+let uid=null,unsub=[],chans={};
+$('go').onclick=async()=>{$('er').textContent='';try{await signInWithEmailAndPassword(auth,$('em').value,$('pw').value)}catch(e){$('er').textContent='Неверная почта или пароль'}};
+$('pw').onkeydown=e=>e.key==='Enter'&&$('go').click();$('out').onclick=()=>signOut(auth);
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;[...$('tabs').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t));['mod','off','usr'].forEach(k=>$(k).hidden=k!==t)};
+onAuthStateChanged(auth,async u=>{unsub.forEach(f=>f());unsub=[];
+ if(!u){uid=null;$('panel').hidden=true;$('login').hidden=false;return}
+ let ok=false;try{ok=(await getDoc(doc(db,'admins',u.uid))).exists()}catch(e){}
+ if(!ok){await signOut(auth);$('er').textContent='Этот аккаунт не является администратором';return}
+ uid=u.uid;$('login').hidden=true;$('panel').hidden=false;start()});
+function start(){
+ unsub.push(onSnapshot(collection(db,'channels'),s=>{chans={};s.docs.forEach(d=>chans[d.id]=d.data());drawOff.ch=!!chans.nimble;drawOff()}));
+ unsub.push(onSnapshot(query(collection(db,'posts'),where('news','==','pending')),s=>{const a=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>x.t-y.t);$('cnt').textContent=a.length;
+  $('mod').innerHTML=a.map(p=>`<div class="c"><div class="mu">${esc((chans[p.channel]||{}).name||'Канал')} · ${fd(p.t)}</div><div style="margin-top:6px;white-space:pre-wrap">${esc(p.text)}</div><div class="r"><span class="sp"></span><button class="no" data-a="rejected" data-id="${p.id}">Отклонить</button><button class="pri" data-a="approved" data-id="${p.id}">Одобрить</button></div></div>`).join('')||'<div class="mu" style="text-align:center;padding:40px">Нет постов на проверке</div>'}));
+ unsub.push(onSnapshot(query(collection(db,'posts'),where('channel','==','nimble')),s=>{drawOff.posts=s.docs.map(d=>({id:d.id,...d.data()})).sort((x,y)=>y.t-x.t);drawOff()}));
+ unsub.push(onSnapshot(collection(db,'users'),s=>{$('usr').innerHTML=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.t-a.t).map(u=>`<div class="c"><div style="display:flex;gap:10px;align-items:center"><div style="flex:1"><b>${esc(u.name)}</b> <span class="mu">+${esc(u.user)}</span></div><span>🔥 ${u.fire}</span></div><div class="r"><button data-f="${u.id}" data-n="1">+🔥</button><button data-f="${u.id}" data-n="-1">−🔥</button></div></div>`).join('')||'<div class="mu">Нет пользователей</div>'}))}
+$('mod').onclick=async e=>{const b=e.target.closest('button[data-a]');if(b)await updateDoc(doc(db,'posts',b.dataset.id),{news:b.dataset.a})};
+$('usr').onclick=async e=>{const b=e.target.closest('button[data-f]');if(!b)return;const n=parseInt(prompt('Сколько огоньков '+(b.dataset.n==='1'?'добавить?':'забрать?')),10);if(n>0)await updateDoc(doc(db,'users',b.dataset.f),{fire:increment(n*b.dataset.n)})};
+function drawOff(){const p=drawOff.posts||[];
+ $('off').innerHTML=(drawOff.ch?`<div class="c"><div style="font-weight:600">Nimble ${OK}</div><div class="mu">Официальный канал. Публикуйте от имени админки — личный аккаунт здесь не используется.</div><textarea id="ot" rows="4" placeholder="Текст поста…" style="margin-top:10px"></textarea><div class="r"><span class="sp"></span><button class="pri" id="osd">Опубликовать</button></div></div>`
+ :`<div class="c"><div>Официальный канал ещё не создан</div><div class="r"><button class="pri" id="omk">Создать канал Nimble ✓</button></div></div>`)
+ +p.map(x=>`<div class="c"><div class="mu">${fd(x.t)}</div><div style="margin-top:6px;white-space:pre-wrap">${esc(x.text)}</div><div class="r"><span class="sp"></span><button class="no" data-d="${x.id}">Удалить</button></div></div>`).join('')}
+$('off').onclick=async e=>{const t=e.target;
+ if(t.id==='omk')await setDoc(doc(db,'channels','nimble'),{name:'Nimble',desc:'Официальный канал Nimble',owner:uid,ownerName:'Nimble',official:true,t:Date.now()});
+ if(t.id==='osd'){const v=$('ot').value.trim();if(!v)return;t.disabled=true;await addDoc(collection(db,'posts'),{channel:'nimble',author:uid,text:v,news:'approved',t:Date.now()});$('ot').value='';t.disabled=false}
+ if(t.dataset.d&&confirm('Удалить пост?'))await deleteDoc(doc(db,'posts',t.dataset.d))};
+</script></body></html>
